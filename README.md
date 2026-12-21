@@ -1,10 +1,16 @@
 # ScriptLab
 
-**Better scripts. Same voice.** ScriptLab helps short-form creators work on hooks, emotional beats and delivery in Tanglish, Tamil and English.
+**Better scripts. Same voice.**
 
-[Open the browser workshop](https://siddharth-data.github.io/scriptlab-live/) · [Implementation plan](PLAN.md)
+[**Try the live demo →**](https://siddharth-data.github.io/scriptlab-live/) · [Local AI setup](#local-setup) · [Architecture](#architecture) · [Retrieval benchmark](#retrieval-benchmark)
 
-## What runs where
+ScriptLab helps Reels and Shorts creators sharpen a hook, land a punchline and decide where to pause. It focuses on **Tanglish**, the everyday mix of Tamil and English often written in Latin script. It also supports Tamil script and English.
+
+> Gym join panni oru maasam aachu. Trainer daily call panraaru. Naan dhaan innum pogala.
+
+Try **Story workshop** in the demo. Choose **Tanglish → Comedy**, then expand **Contradiction**. Compare the setup with the last line. What happens if you pause just before *Naan dhaan innum pogala*?
+
+## Two ways to try it
 
 | Feature | GitHub Pages preview | Local app |
 | --- | --- | --- |
@@ -17,6 +23,21 @@ The public preview is a static build. It has no access to the developer's Mac. A
 
 ## Architecture
 
+```mermaid
+flowchart TD
+    E[React and TypeScript editor] -->|Sign in| A[Supabase Auth]
+    E -->|Save drafts| DB[(PostgreSQL with row-level security)]
+    E -->|Local analysis request| F[FastAPI]
+    F -->|Verify access token| A
+    F --> Q[Qwen3 Embedding 0.6B]
+    Q -->|1024 dimensions| R[Local index or pgvector]
+    R -->|Up to three matching examples| M[Qwen3 4B via Ollama]
+    F -->|Draft and coaching instructions| M
+    M --> V[Validated critique and pacing suggestions]
+    V --> E
+```
+
+
 React, TypeScript and Tailwind provide the editor. Supabase Auth issues sessions. PostgreSQL row-level security restricts drafts to their owners. The preview validates sessions with Supabase directly. In local mode FastAPI checks bearer tokens with Supabase Auth before accepting analysis requests.
 
 1. The API embeds the draft locally using Ollama. The local index caches only original example vectors. Input drafts are never added to it.
@@ -24,6 +45,19 @@ React, TypeScript and Tailwind provide the editor. Supabase Auth issues sessions
 3. FastAPI validates structured feedback. The UI shows the references alongside the critique. Pacing suggestions insert breaks while preserving the original words. **Use in editor** changes the draft, and **Save script** persists it.
 
 The [public corpus](web/public/examples.tsv) contains 21 Tanglish, six Tamil and three English examples written for ScriptLab. They have no verified performance metrics. Only add original or authorized material suitable for public distribution. Never add private drafts. Some language/category pairs have no examples.
+
+## Retrieval benchmark
+
+A writer might type *jim ku kaasu kattitu pogave illa* to describe paying for a gym without going. Can retrieval find the membership joke when another script is also about a gym?
+
+The [comparison script](api/compare_embeddings.py) pairs 12 original reference scripts across six topics. Each reference has two query variants, one with spelling or phrasing changes and one with more English mixed in. The test checks whether the intended reference appears first or among the first three results.
+
+| Local model | First match | Top three |
+| --- | ---: | ---: |
+| Qwen3 Embedding 0.6B | 15/24 | **21/24** |
+| EmbeddingGemma 300M | 15/24 | 18/24 |
+
+Qwen led on the measure used by the app, which supplies up to three examples per critique. These are small synthetic retrieval tests. Audience engagement and the quality of generated critiques remain separate questions.
 
 ## Local setup
 
@@ -38,7 +72,7 @@ cp -n web/.env.example web/.env.local
 
 For a new Supabase project, run the SQL files in [migrations](supabase/migrations) once in timestamp order. Existing ScriptLab already has both. Enable email signups and allow the exact confirmation redirects for http://localhost:5173/ and the preview URL above. Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY in api/.env and their VITE_ equivalents in web/.env.local. No OpenAI key is required. Never expose service-role credentials in frontend variables or Git.
 
-Start the API from the repository root.
+From the repository root, build the example index and start FastAPI.
 
 ```sh
 cd api
@@ -61,6 +95,15 @@ Open http://localhost:5173/, sign in and try a Tanglish Comedy draft. Analysis a
 
 RAG_STORE=local is the default. The first run builds an ignored cache, refreshed when the corpus or model identifier changes. For hosted vector search set RAG_STORE=pgvector and the backend-only SUPABASE_SERVICE_ROLE_KEY in api/.env. Restart the API. The project already contains the 30 examples. For a fresh database run `uv run python rag.py` in api with that configuration to upsert them. Alternatively, `uv run python export_seed.py` prints insert-only SQL for the dashboard. Review it before execution. The 1024-dimensional story_examples table is separate from the initial 1536-dimensional examples table.
 
+## Code guide
+
+| Start here | What to inspect |
+| --- | --- |
+| [Script editor](web/src/Workspace.tsx) | Draft ownership, validation and saving |
+| [Retrieval](api/rag.py) | Vector generation, filtering and the two search backends |
+| [Critique](api/analysis.py) | Structured output, timeouts and word-preserving edits |
+| [Database policies](supabase/migrations) | Per-user access and service-only vector search |
+
 ## Verification
 
 - In api, run `uv run python -m pytest -q` and `uv run python smoke_analysis.py`. The second command runs real inference on three original scripts and checks word preservation.
@@ -69,7 +112,7 @@ RAG_STORE=local is the default. The first run builds an ignored cache, refreshed
 
 ## Publishing the browser workshop
 
-The private source branch is codex/phase-4-rag. The separate [deployment repository](https://github.com/Siddharth-data/scriptlab-live) contains the compiled web assets, public examples and the Pages workflow. Build in web with the following placeholders.
+The separate [deployment repository](https://github.com/Siddharth-data/scriptlab-live) contains the compiled web assets, public examples and the Pages workflow. Build in web with the following placeholders.
 
 ```sh
 VITE_PREVIEW=true VITE_SUPABASE_URL=https://placeholder.supabase.co VITE_SUPABASE_PUBLISHABLE_KEY=REPLACE_PUBLIC_CONFIG npm run build -- --base=/scriptlab-live/
