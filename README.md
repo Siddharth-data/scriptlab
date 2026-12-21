@@ -1,62 +1,78 @@
 # ScriptLab
 
-Better scripts. Same voice.
+**Better scripts. Same voice.** ScriptLab helps short-form creators work on hooks, emotional beats and delivery in Tanglish, Tamil and English.
 
-Phase 2 supports email signup, confirmation, sign-in, session restoration, sign-out, a private dashboard and manual draft saves. See [the delivery plan](PLAN.md) for remaining work.
+[Open the browser workshop](https://siddharth-data.github.io/scriptlab-live/) · [Implementation plan](PLAN.md)
+
+## What runs where
+
+| Feature | GitHub Pages preview | Local app |
+| --- | --- | --- |
+| Email sign-in and private drafts | Supabase | Supabase |
+| Guest scratchpad | Yes, in memory | No |
+| Story references | Language, category and keyword overlap | Semantic retrieval with Qwen3 Embedding 0.6B |
+| AI critique and delivery suggestions | Unavailable | Qwen3 4B via Ollama |
+
+The public preview is a static build. It has no access to the developer's Mac. AI feedback is qualitative and temporary. Analysis history, quota enforcement in the request path and hosted inference remain open. The first migration provides the five-slot reservation function for future integration.
+
+## Architecture
+
+React, TypeScript and Tailwind provide the editor. Supabase Auth issues sessions. PostgreSQL row-level security restricts drafts to their owners. The preview validates sessions with Supabase directly. In local mode FastAPI checks bearer tokens with Supabase Auth before accepting analysis requests.
+
+1. The API embeds the draft locally using Ollama. The local index caches only original example vectors. Input drafts are never added to it.
+2. The retriever filters by language and category, then ranks matching examples by proximity. With normalized vectors, local Euclidean distance and pgvector cosine distance give equivalent rankings. Up to three references are supplied to Qwen. Empty results allow an unassisted critique.
+3. FastAPI validates structured feedback. The UI shows the references alongside the critique. Pacing suggestions insert breaks while preserving the original words. **Use in editor** changes the draft, and **Save script** persists it.
+
+The [public corpus](web/public/examples.tsv) contains 21 Tanglish, six Tamil and three English examples written for ScriptLab. They have no verified performance metrics. Only add original or authorized material suitable for public distribution. Never add private drafts. Some language/category pairs have no examples.
 
 ## Local setup
 
-Use Node 22.12+ or newer supported LTS, npm, Python 3.12+ and uv. Run each block from the repository root in a separate terminal. Copy the example files only on first setup. No credentials are needed for the scaffold.
+Use Node 22.12 or later, npm, Python 3.12+, uv and Ollama. Start Ollama and install the two models.
+
+```sh
+ollama pull qwen3:4b
+ollama pull qwen3-embedding:0.6b
+cp -n api/.env.example api/.env
+cp -n web/.env.example web/.env.local
+```
+
+For a new Supabase project, run the SQL files in [migrations](supabase/migrations) once in timestamp order. Existing ScriptLab already has both. Enable email signups and allow the exact confirmation redirects for http://localhost:5173/ and the preview URL above. Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY in api/.env and their VITE_ equivalents in web/.env.local. No OpenAI key is required. Never expose service-role credentials in frontend variables or Git.
+
+Start the API from the repository root.
 
 ```sh
 cd api
-cp -n .env.example .env
 uv sync --locked
-uv run python -m pytest
+uv run python rag.py
 uv run uvicorn main:app --reload
 ```
 
-Check http://localhost:8000/health for an OK response. The health endpoint only checks the process.
+In another terminal start the web app.
 
 ```sh
 cd web
-cp -n .env.example .env.local
 npm ci
-npm test
-npm run build
 npm run dev
 ```
 
-Open http://localhost:5173. The database test uses in-memory PostgreSQL via PGlite with pgvector and simulated Supabase roles. It checks sequential reservations. Test concurrent calls and real JWTs on staging before release.
+Open http://localhost:5173/, sign in and try a Tanglish Comedy draft. Analysis accepts 2,000 characters per request, with one active generation per API process. Saved drafts support 12,000 characters.
 
-## Database setup
+## Retrieval storage
 
-For a fresh Supabase project, run [the migration](supabase/migrations/20261221000100_initial.sql) once in the SQL editor. It assumes pgvector is installed in extensions or has yet to be enabled. No examples or user data are seeded.
+RAG_STORE=local is the default. The first run builds an ignored cache, refreshed when the corpus or model identifier changes. For hosted vector search set RAG_STORE=pgvector and the backend-only SUPABASE_SERVICE_ROLE_KEY in api/.env. Restart the API. The project already contains the 30 examples. For a fresh database run `uv run python rag.py` in api with that configuration to upsert them. Alternatively, `uv run python export_seed.py` prints insert-only SQL for the dashboard. Review it before execution. The 1024-dimensional story_examples table is separate from the initial 1536-dimensional examples table.
 
-## Connect a hosted Supabase project
+## Verification
 
-1. Apply the migration above once. Keep the public schema available via the Data API and keep RLS enabled.
-2. Under Authentication, enable email/password signup and email confirmation. Set Site URL and an allowed redirect to http://localhost:5173/ for local development.
-3. From Connect or Project Settings, copy the project URL and publishable key. In web/.env.local set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY. In api/.env set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY to the same values. Leave privileged keys blank for Phase 2. Restart both servers.
-4. Register, confirm the email, save a draft, refresh and edit it. Sign in with another account in a private window and verify its dashboard is empty. Check that signing out returns to the login form.
+- In api, run `uv run python -m pytest -q` and `uv run python smoke_analysis.py`. The second command runs real inference on three original scripts and checks word preservation.
+- In web, run `npm test` and `npm run build`. The SQL tests run on isolated PGlite with pgvector and simulated Supabase roles.
+- Check that a second user cannot see the first user's drafts when testing a new deployment.
 
-## Request flow
+## Publishing the browser workshop
 
-The browser calls FastAPI /me with a bearer token. Supabase Auth verifies it via /auth/v1/user. Draft operations use the browser's Supabase session directly, with PostgreSQL enforcing ownership. Steps 2–5 below describe future AI integration.
+The private source branch is codex/phase-4-rag. The separate [deployment repository](https://github.com/Siddharth-data/scriptlab-live) contains the compiled web assets, public examples and the Pages workflow. Build in web with the following placeholders.
 
+```sh
+VITE_PREVIEW=true VITE_SUPABASE_URL=https://placeholder.supabase.co VITE_SUPABASE_PUBLISHABLE_KEY=REPLACE_PUBLIC_CONFIG npm run build -- --base=/scriptlab-live/
+```
 
-1. React on Vercel uses Supabase Auth and the public publishable key. Row-level security limits draft editing and history reads to the signed-in owner.
-2. FastAPI on Render verifies the access token and passes its subject and script ID to reserve_analysis using the service role. Never accept an owner ID from the client. Only public settings belong in VITE_ variables.
-3. The function locks reservations per account for one transaction and captures the draft. Five unique numbered slots enforce a lifetime cap. Clients cannot delete drafts or reservations. Preserve usage records if adding deletion later.
-4. The API will embed the snapshot, filter authorized examples by language and category, rank by vector similarity and request structured coaching from the configured model. Use the same 1536-dimensional embedding model for ingestion and queries. Feedback is qualitative.
-5. Save validated feedback against the reservation. Null feedback means pending. On failure release only the pending reservation. Add stale reservation recovery before launch.
-
-Configure environment variables from the two example files in each host. Set WEB_ORIGIN to the exact frontend origin and VITE_API_URL to the API origin. Keep OpenAI and service credentials only on Render. Configure Supabase Auth redirects for local and production origins.
-
-## Phase 3 · Local creative feedback
-
-Run Ollama on the API machine and install the model with `ollama pull qwen3:4b`. Start Ollama if needed with `ollama serve`. From api, run `uv run python smoke_analysis.py` for three local sample critiques. No OpenAI credentials are needed.
-
-Sign in, open a draft and choose **Analyze script**. FastAPI verifies the session, sends the current text, category and language to local Ollama and validates nine structured fields. Coaching is requested in English. The title should follow the original language. Refinement is pacing only. The model chooses a pause between sentences or comma-separated phrases and Python renders the original words with line breaks. Single phrases may remain unchanged. Review the revision carefully before using it. **Use in editor** changes the working draft. **Save script** persists it.
-
-The local preview accepts 2,000 characters per analysis, one generation at a time per API process and a 180-second inference timeout. Draft storage still supports 12,000 characters. Feedback is temporary. Quota reservation, history and retrieval remain future work. Keep the preview local until those controls and a hosted inference service are ready. Render cannot reach Ollama on your laptop via localhost.
+Sync the resulting dist directory and [workflow](deploy/pages.yml) to dist and .github/workflows/pages.yml in the deployment repository. Its main branch publishes through Actions using the SUPABASE_URL variable and SUPABASE_PUBLISHABLE_KEY secret. The publishable key is visible to web clients by design. Access control depends on RLS. For a full hosted version deploy FastAPI with a private inference runtime, configure WEB_ORIGIN and VITE_API_URL, disable VITE_PREVIEW and enable usage controls before opening inference to visitors.

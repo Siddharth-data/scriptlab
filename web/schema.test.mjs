@@ -39,5 +39,17 @@ await assert.rejects(db.query("insert into scripts(owner_id,title,body,language,
 await assert.rejects(reserve(a),/permission denied/)
 await assert.rejects(db.query('delete from analyses'),/permission denied/)
 await assert.rejects(db.query('select * from examples'),/permission denied/)
+await db.exec("reset role")
+await db.exec(readFileSync('../supabase/migrations/20261221000200_rag.sql','utf8'))
+await db.exec("grant usage on schema extensions to service_role; set role service_role")
+const vectorFor = n => JSON.stringify([1,n,...Array(1022).fill(0)])
+for (const n of [3,1,2,4,0]) {
+  await db.query(`insert into story_examples(body,language,category,hook_type,storytelling_pattern,authorization_source,embedding)
+    values ($1,'tanglish',$2,'test','test','original',$3)`,[String(n), n ? 'Comedy' : 'Other',vectorFor(n)])
+}
+const matches = await db.query("select body from match_story_examples($1,'tanglish','Comedy')",[vectorFor(0)])
+assert.deepEqual(matches.rows.map(r=>r.body),['1','2','3'])
+await db.exec("set role authenticated")
+await assert.rejects(db.query("select * from match_story_examples($1,'tanglish','Comedy')",[vectorFor(0)]),/permission denied/)
 await db.close()
 console.log('Migration, ownership, permissions and five-slot limit passed')

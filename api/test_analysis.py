@@ -29,7 +29,12 @@ def test_limits(client):
 
 @pytest.mark.parametrize("status", [200, 502, 504])
 def test_review(client, monkeypatch, status):
+    async def examples(script):
+        return [{"hook_type": "Reversal"}]
+    monkeypatch.setattr("analysis.retrieve", examples)
+
     async def mock(self, url, json):
+        assert "Reversal" in json["messages"][1]["content"]
         assert json["model"] == "qwen3:4b"
         assert "வணக்கம்" in json["messages"][1]["content"]
         if status == 504:

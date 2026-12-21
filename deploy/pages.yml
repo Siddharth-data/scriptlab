@@ -1,0 +1,40 @@
+name: Publish web preview
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure public Supabase client
+        env:
+          KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          URL: ${{ vars.SUPABASE_URL }}
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, re
+          key, url = os.environ['KEY'], os.environ['URL']
+          assert re.fullmatch(r'sb_publishable_[\w-]+', key)
+          assert re.fullmatch(r'https://[a-z0-9]+\.supabase\.co', url)
+          file, = Path('dist/assets').glob('index-*.js')
+          text = file.read_text()
+          assert 'REPLACE_PUBLIC_CONFIG' in text and 'https://placeholder.supabase.co' in text
+          file.write_text(text.replace('REPLACE_PUBLIC_CONFIG', key).replace('https://placeholder.supabase.co', url))
+          PY
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - uses: actions/deploy-pages@v4
+        id: deployment

@@ -1,3 +1,5 @@
+import { Demo } from './Patterns'
+import { preview } from './client'
 import { useEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Session } from '@supabase/supabase-js'
@@ -6,6 +8,7 @@ import Workspace from './Workspace'
 import './style.css'
 
 function Welcome() {
+  const [demo, setDemo] = useState(false)
   const [register, setRegister] = useState(false)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -19,7 +22,7 @@ function Welcome() {
     setMessage('')
     try {
       const { data, error } = register
-        ? await db.auth.signUp({ ...credentials, options: { emailRedirectTo: location.origin + '/' } })
+        ? await db.auth.signUp({ ...credentials, options: { emailRedirectTo: location.origin + import.meta.env.BASE_URL } })
         : await db.auth.signInWithPassword(credentials)
       if (error) setMessage(error.message)
       else if (!data.session) setMessage('Check your inbox for a confirmation link, then sign in.')
@@ -28,10 +31,13 @@ function Welcome() {
     } finally { setBusy(false) }
   }
 
-  return <div className="grid items-center gap-12 py-[12vh] lg:grid-cols-[1.5fr_1fr]">
+  if (demo) return <><button className="link" onClick={()=>setDemo(false)}>← Back to sign in</button><Demo/></>
+  return <div className="grid items-center gap-12 py-[6vh] lg:grid-cols-[1.5fr_1fr]">
     <section>
       <h1 className="text-[clamp(3rem,7vw,7rem)] leading-none">Better scripts.<br/><em>Same voice.</em></h1>
       <p className="mt-7 max-w-md text-xl">Creative feedback for Reels and Shorts in Tamil, Tanglish and English.</p>
+      {preview && <><button className="mt-6" onClick={()=>setDemo(true)}>Try the story workshop →</button>
+        <p className="mt-3 text-sm">Free browser preview · No account needed · AI available locally</p></>}
     </section>
     <form onSubmit={submit} className="panel grid gap-5">
       <h2>{register ? 'Create an account' : 'Welcome back'}</h2>

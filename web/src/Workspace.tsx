@@ -4,7 +4,7 @@ import { db } from './client'
 
 const languages = { tamil: 'Tamil', tanglish: 'Tanglish', english: 'English' }
 type Draft = { id?: string; title: string; body: string; language: keyof typeof languages; category: string }
-const blank: Draft = { title: '', body: '', language: 'tamil', category: 'Storytelling' }
+const blank: Draft = { title: '', body: '', language: 'tanglish', category: 'Storytelling' }
 const columns = 'id,title,body,language,category'
 
 export default function Workspace() {
